@@ -240,6 +240,20 @@ h1,h2,h3{font-family:Fraunces,Georgia,serif;font-weight:700;margin:0;letter-spac
 #scrHome:not(.hidden) ~ #kofiBtn .klbl{display:none}
 #scrHome:not(.hidden) ~ #kofiBtn{width:46px;padding:0;justify-content:center}
 @media (min-width:600px){#scrHome:not(.hidden) ~ #kofiBtn .klbl{display:inline}#scrHome:not(.hidden) ~ #kofiBtn{width:auto;padding:0 14px 0 12px}}
+/* ---------- partage / QR ---------- */
+.qrbox{display:block;width:100%;max-width:340px;margin:4px auto 0;background:#fff;border-radius:22px;padding:14px;box-shadow:var(--shadow);border:1.5px solid var(--line);text-align:center}
+.qrbox svg{display:block;width:100%;height:auto;border-radius:8px}
+.qrbox span{display:block;font-size:12px;color:#6B7266;margin-top:6px}
+.linkrow{display:flex;align-items:center;gap:10px;margin-top:14px;background:var(--bg);border-radius:14px;padding:6px 6px 6px 14px}
+.linkrow span{flex:1;min-width:0;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sharegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.sharegrid .btn{height:46px;padding:0 8px;font-size:14px;text-decoration:none;color:var(--ink)}
+.qrfull{position:fixed;inset:0;z-index:100;background:#fff;display:grid;place-items:center;padding:24px;cursor:pointer;animation:qrin .18s ease}
+.qrfull-in{width:min(92vw,78vh);text-align:center;color:#1D2620}
+.qrfull-in svg{width:100%;height:auto;display:block}
+.qrfull-in p{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:22px;margin:14px 0 4px}
+.qrfull-in small{color:#6B7266}
+@keyframes qrin{from{opacity:0;transform:scale(.96)}}
 /* ---------- toast ---------- */
 #toast{position:fixed;left:50%;bottom:calc(88px + var(--safe-b));transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:14px;font-weight:500;z-index:60;opacity:0;pointer-events:none;transition:.22s;max-width:calc(100% - 32px);display:flex;gap:14px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.2)}
 #toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
@@ -268,6 +282,7 @@ h1,h2,h3{font-family:Fraunces,Georgia,serif;font-weight:700;margin:0;letter-spac
   <header class="top"><div class="wrap">
     <h1><span class="em">🧺</span>Mes listes</h1>
     <span class="sync" id="syncDot" title=""></span>
+    <button class="icon-btn" id="btnShareApp" aria-label="Partager l'app" title="Partager l'app"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg></button>
     <button class="icon-btn install-btn hidden" id="btnInstallHome" aria-label="Installer l'app" title="Installer l'app"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></button>
     <button class="icon-btn" id="btnAccount" aria-label="Compte"></button>
   </div></header>
@@ -308,6 +323,7 @@ h1,h2,h3{font-family:Fraunces,Georgia,serif;font-weight:700;margin:0;letter-spac
 <div id="sheet" role="dialog" aria-modal="true"></div>
 <div id="toast"><span id="toastMsg"></span><button id="toastAct" class="hidden"></button></div>
 
+<script src="qr.js"></script>
 <script type="module">
 /* ============================================================
    Cabas — listes de courses partagées
@@ -2008,6 +2024,7 @@ $("#btnNewList").addEventListener("click", () => listSheet());
 $("#btnGoogle").addEventListener("click", signIn);
 $("#btnLocal").addEventListener("click", startLocal);
 $("#btnAccount").addEventListener("click", accountSheet);
+$("#btnShareApp").addEventListener("click", () => qrSheet());
 
 /* ============================================================
    Écran liste
@@ -2540,7 +2557,10 @@ function shareSheet() {
     <div class="row"><input class="inp" id="fMail" type="email" inputmode="email" placeholder="prenom@gmail.com" autocomplete="off"><button class="btn primary" data-act="inv" style="height:48px">Inviter</button></div>
     <div class="note-box">La personne voit la liste dès qu'elle se connecte à Cabas avec ce compte Google. Tout le monde peut ajouter, cocher et modifier, en temps réel.</div>
     <span class="lbl">Ou envoyer un lien</span>
-    <button class="btn ghost" data-act="link" style="width:100%">🔗 Partager le lien d'invitation</button>`, sh => {
+    <div class="sharegrid" style="grid-template-columns:1fr 1fr">
+      <button class="btn ghost" data-act="link">🔗 Envoyer le lien</button>
+      <button class="btn ghost" data-act="qr">🔳 QR code</button>
+    </div>`, sh => {
     sh.onclick = async e => {
       const b = e.target.closest("button"); if (!b) return;
       if (b.dataset.rm) {
@@ -2548,6 +2568,10 @@ function shareSheet() {
         await S.store.removeMember(l.id, b.dataset.rm, b.dataset.uid || null);
         closeSheet(); toast("Membre retiré");
       } else if (b.dataset.act === "inv") invite();
+      else if (b.dataset.act === "qr") {
+        const url = S.store.shareLink(l);
+        replaceSheet(() => qrSheet({ title: "Rejoindre « " + l.name + " »", sub: "À scanner avec le téléphone de la personne à inviter", text: `Rejoins ma liste de courses « ${l.name} » sur Cabas :`, url, icon: l.icon || "🛒" }));
+      }
       else if (b.dataset.act === "link") {
         const url = S.store.shareLink(l);
         const text = `Rejoins ma liste de courses « ${l.name} » sur Cabas :`;
@@ -2573,6 +2597,7 @@ function accountSheet() {
       <div class="tt"><h3>${esc(st.kind === "remote" ? st.me.name : "Sans compte")}</h3><div class="sub">${esc(st.kind === "remote" ? st.me.email : "Listes enregistrées sur cet appareil")}</div></div></div>
     <div class="menu">
       ${st.kind === "remote" ? `<button data-act="push"><span class="mi">${pushOnHere() ? "🔔" : "🔕"}</span>Notifications <span style="color:var(--muted);font-weight:400;margin-left:auto;font-size:13px">${pushOnHere() ? "activées" : "désactivées"} sur cet appareil</span></button>` : ""}
+      <button data-act="shareapp"><span class="mi">📤</span>Partager l'app <span style="color:var(--muted);font-weight:400;margin-left:auto;font-size:13px">lien ou QR code</span></button>
       <button data-act="kofi"><span class="mi">☕</span>Soutenir Cabas sur Ko-fi</button>
       <button data-act="diets"><span class="mi">🥗</span>Régime alimentaire <span style="color:var(--muted);font-weight:400;margin-left:auto;font-size:13px">${curDiets().map(d => DIET[d].icon).join(" ") || "aucun"}</span></button>
       <button data-act="catalog"><span class="mi">🏷️</span>Mes produits & unités <span style="color:var(--muted);font-weight:400;margin-left:auto">${nProd + nUnit || ""}</span></button>
@@ -2584,6 +2609,7 @@ function accountSheet() {
       const a = e.target.closest("[data-act]"); if (!a) return;
       const act = a.dataset.act;
       if (act === "kofi") { window.open(KOFI, "_blank", "noopener"); closeSheet(); }
+      else if (act === "shareapp") replaceSheet(() => qrSheet());
       else if (act === "catalog") replaceSheet(catalogSheet);
       else if (act === "diets") replaceSheet(dietSheet);
       else if (act === "install") { replaceSheet(installApp); }
@@ -2772,6 +2798,56 @@ if ("serviceWorker" in navigator) {
     if (m.type === "cabas-push") { if (m.listId !== S.cur) toast(`${m.title} · ${m.body}`, "Voir", () => openList(m.listId)); }
     if (m.type === "cabas-open" && m.listId) { if (S.lists.some(l => l.id === m.listId)) { if (S.cur !== m.listId) openList(m.listId); } else S.pendingOpen = m.listId; }
   });
+}
+
+/* ---------- partager l'app (ou un lien d'invitation) : message + QR en grand ---------- */
+const APP_URL = () => location.origin + location.pathname.replace(/index\.html$/, "");
+const APP_TEXT = "Je fais mes courses avec Cabas 🧺 : listes partagées en temps réel, une icône par produit, des recettes de saison. Gratuit et sans pub 👉";
+function qrSVG(url) { try { return window.CabasQR ? CabasQR.toSVG(url, { dark: "#1D2620", light: "#FFFFFF", border: 3 }) : ""; } catch (e) { return ""; } }
+function shareLinks(text, url) {
+  const msg = encodeURIComponent(text + " " + url);
+  return {
+    sms: (isIOS ? "sms:&body=" : "sms:?body=") + msg,
+    whatsapp: "https://wa.me/?text=" + msg,
+    mail: "mailto:?subject=" + encodeURIComponent("Cabas — listes de courses") + "&body=" + msg
+  };
+}
+async function nativeShare(title, text, url) {
+  if (navigator.share) { try { await navigator.share({ title, text, url }); return true; } catch (e) { return e && e.name === "AbortError"; } }
+  return false;
+}
+async function copyLink(text) {
+  try { await navigator.clipboard.writeText(text); toast("🔗 Lien copié"); } catch (e) { prompt("Copie ce lien :", text); }
+}
+function qrSheet(opt) {
+  const o = Object.assign({ title: "Partager Cabas", sub: "Fais scanner ce QR code ou envoie le lien", text: APP_TEXT, url: APP_URL(), icon: "🧺" }, opt || {});
+  const L = shareLinks(o.text, o.url);
+  openSheet(`<div class="grab"></div>
+    <div class="shead"><span class="bigico">${o.icon}</span><div class="tt"><h3>${esc(o.title)}</h3><div class="sub">${esc(o.sub)}</div></div></div>
+    <button class="qrbox" data-act="full" aria-label="Afficher le QR code en plein écran">${qrSVG(o.url)}<span>Touche pour agrandir</span></button>
+    <div class="linkrow"><span>${esc(o.url.replace(/^https?:\/\//, ""))}</span><button class="btn" data-act="copy" style="height:40px;padding:0 14px">Copier</button></div>
+    <button class="btn primary" data-act="share" style="width:100%;margin-top:14px">📤 Envoyer le lien par message</button>
+    <div class="sharegrid">
+      <a class="btn ghost" href="${L.sms}">💬 SMS</a>
+      <a class="btn ghost" href="${L.whatsapp}" target="_blank" rel="noopener">🟢 WhatsApp</a>
+      <a class="btn ghost" href="${L.mail}">✉️ E-mail</a>
+    </div>`, sh => {
+    sh.onclick = async e => {
+      const a = e.target.closest("[data-act]"); if (!a) return;
+      if (a.dataset.act === "full") qrFull(o.url, o.title);
+      else if (a.dataset.act === "copy") copyLink(o.url);
+      else if (a.dataset.act === "share") { if (!(await nativeShare(o.title, o.text, o.url))) copyLink(o.text + " " + o.url); }
+    };
+  });
+}
+function qrFull(url, title) {
+  const el = document.createElement("div");
+  el.className = "qrfull";
+  el.innerHTML = `<div class="qrfull-in">${qrSVG(url)}<p>${esc(title)}</p><small>Touche n'importe où pour fermer</small></div>`;
+  const close = () => { el.remove(); keepAwake(false); };
+  el.addEventListener("click", close);
+  document.body.appendChild(el);
+  keepAwake(true);
 }
 
 /* ---------- PWA ---------- */
