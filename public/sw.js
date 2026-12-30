@@ -1,4 +1,4 @@
-const CACHE = "cabas-v11";
+const CACHE = "cabas-v12";
 const CORE = ["./", "index.html", "qr.js", "manifest.json", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 const STATIC_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });

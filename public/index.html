@@ -98,6 +98,14 @@ h1,h2,h3{font-family:Fraunces,Georgia,serif;font-weight:700;margin:0;letter-spac
 .sfield:focus-within{border-color:var(--accent)}
 .sfield svg{width:20px;height:20px;stroke:var(--muted);fill:none;stroke-width:2.2;stroke-linecap:round;flex:none}
 .sfield input{flex:1;min-width:0;border:0;outline:0;background:none;height:100%;font-size:16px}
+.sfield .mic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;color:var(--accent)}
+.sfield .mic svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sfield .mic.on{background:var(--warn);color:#fff;animation:micpulse 1.2s ease-in-out infinite}
+.listening{text-align:center;padding:40px 16px;color:var(--muted)}
+.listening .lmic{font-size:46px;width:84px;height:84px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;background:var(--warn-soft);animation:micpulse 1.2s ease-in-out infinite}
+.listening b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+.listening p{margin:0 auto;max-width:320px;font-size:15px}
+@keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(201,80,42,.45)}50%{box-shadow:0 0 0 9px rgba(201,80,42,0)}}
 .sfield .done{font-weight:600;color:var(--accent);padding:8px 10px;border-radius:10px}
 .toolbar{display:flex;align-items:center;gap:8px;margin:2px 0 8px;color:var(--muted);font-size:13px}
 .toolbar .sp{flex:1}
@@ -310,6 +318,7 @@ h1,h2,h3{font-family:Fraunces,Georgia,serif;font-weight:700;margin:0;letter-spac
       <label class="sfield">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Ajouter un produit…" autocomplete="off" enterkeyhint="go">
+        <button class="mic hidden" id="btnMic" type="button" aria-label="Dicter un produit" title="Dicter"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg></button>
         <button class="done hidden" id="btnDone">Terminé</button>
       </label>
     </div>
@@ -2849,6 +2858,143 @@ function qrFull(url, title) {
   document.body.appendChild(el);
   keepAwake(true);
 }
+
+/* ---------- dictée vocale (Web Speech API) ----------
+   Un produit : le texte va dans la recherche.
+   Plusieurs (« du lait, deux baguettes et 500 g de farine ») : fiche récapitulative à ajouter d'un coup. */
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+const NUMW = { "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10,
+  "onze": 11, "douze": 12, "quinze": 15, "vingt": 20, "trente": 30, "cinquante": 50, "cent": 100, "demi": 0.5, "demie": 0.5 };
+const UNITW = [
+  [/^(kilos?|kilogrammes?|kg)$/, "kg"], [/^(grammes?|g|gr)$/, "g"], [/^(litres?|l)$/, "l"], [/^(centilitres?|cl)$/, "cl"], [/^(millilitres?|ml)$/, "ml"],
+  [/^paquets?$/, "paquet"], [/^bo[iî]tes?$/, "boite"], [/^bouteilles?$/, "bouteille"], [/^pots?$/, "pot"], [/^sachets?$/, "sachet"],
+  [/^barquettes?$/, "barquette"], [/^bottes?$/, "botte"], [/^tranches?$/, "tranche"], [/^rouleaux?$/, "rouleau"], [/^packs?$/, "pack"],
+  [/^briques?$/, "brique"], [/^canettes?$/, "canette"], [/^filets?$/, "filet"], [/^bocaux|bocal$/, "bocal"], [/^tablettes?$/, "tablette"],
+  [/^douzaines?$/, "douzaine"], [/^sacs?$/, "sac"]
+];
+function parseSpoken(text) {
+  const parts = text.toLowerCase().replace(/[.!?]/g, " ").replace(/\bet demie?\b/g, "etdemi")
+    .split(/\s*(?:,|;|\bpuis\b|\bensuite\b|\bet aussi\b|\bet puis\b|\bainsi que\b|\bet\b)\s*/)
+    .map(x => x.trim()).filter(Boolean);
+  return parts.map(p => {
+    let w = p.split(/\s+/), qty = 0, unit = null;
+    w = w.filter((x, i) => !(i === 0 && /^(du|de|des|de la|d'|la|le|les|l')$/.test(x)));
+    const n0 = w[0] && (NUMW[w[0]] ?? (/^\d+([.,]\d+)?$/.test(w[0]) ? parseFloat(w[0].replace(",", ".")) : NaN));
+    if (w.length > 1 && !isNaN(n0) && n0 !== undefined) {
+      qty = n0; w = w.slice(1);
+      if (w[0] === "etdemi") { qty += 0.5; w = w.slice(1); }
+      const u = w[0] && UNITW.find(([re]) => re.test(w[0]));
+      if (u) { unit = u[1]; w = w.slice(1); }
+      if (w[0] === "etdemi") { qty += 0.5; w = w.slice(1); }
+    } else if (/^\d+(g|kg|l|cl|ml)$/.test(w[0] || "")) {
+      const m = w[0].match(/^(\d+)(g|kg|l|cl|ml)$/); qty = +m[1]; unit = m[2]; w = w.slice(1);
+    }
+    while (w.length && /^(de|d'|du|des|la|le|les|l')$/.test(w[0])) w = w.slice(1);
+    let term = w.join(" ").replace(/^d'/, "").replace(/^l'/, "").trim();
+    return term ? { term, qty, unit } : null;
+  }).filter(Boolean);
+}
+let rec = null, recActive = false;
+function voiceSupported() { return !!SpeechRec; }
+function setMicState(on) {
+  recActive = on;
+  const b = $("#btnMic"); if (!b) return;
+  b.classList.toggle("on", on);
+  b.setAttribute("aria-label", on ? "Arrêter la dictée" : "Dicter un produit");
+  qInput.placeholder = on ? "Je t'écoute… (ex. « du lait et deux baguettes »)" : "Ajouter un produit…";
+}
+function startVoice() {
+  if (!SpeechRec) { toast("La dictée n'est pas disponible dans ce navigateur (essaie Chrome ou Safari)"); return; }
+  if (recActive && rec) { rec.stop(); return; }
+  openSearch();
+  rec = new SpeechRec();
+  rec.lang = "fr-FR"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  let finalText = "";
+  rec.onstart = () => {
+    setMicState(true); if (navigator.vibrate) navigator.vibrate(15);
+    qInput.value = ""; S.q = "";
+    $("#searchView").innerHTML = `<div class="listening"><div class="lmic">🎤</div><b>Je t'écoute…</b><p>Dis un produit, ou plusieurs : « du lait, deux baguettes et un kilo de pommes »</p></div>`;
+  };
+  rec.onresult = e => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalText += t; else interim += t;
+    }
+    const shown = (finalText + interim).trim();
+    qInput.value = shown; S.q = shown;
+    $("#searchView").innerHTML = `<div class="listening"><div class="lmic">🎤</div><b>Je t'écoute…</b><p>${esc(shown) || "Dis par exemple : « du lait, deux baguettes et un kilo de pommes »"}</p></div>`;
+  };
+  rec.onerror = e => {
+    setMicState(false); renderSearch();
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") toast("Micro refusé : autorise-le dans les réglages du navigateur");
+    else if (e.error === "no-speech") toast("Je n'ai rien entendu, réessaie 🎤");
+    else if (e.error === "network") toast("La dictée a besoin d'une connexion internet");
+    else if (e.error !== "aborted") toast("Dictée interrompue (" + e.error + ")");
+  };
+  rec.onend = () => {
+    setMicState(false);
+    const text = (finalText || qInput.value || "").trim();
+    if (!text) return;
+    handleDictation(text);
+  };
+  try { rec.start(); } catch (err) { setMicState(false); }
+}
+function matchSpoken(it) {
+  const r = searchProducts(it.term);
+  const p = r.exact || r.list[0] || null;
+  return p;
+}
+function handleDictation(text) {
+  const items = parseSpoken(text);
+  if (!items.length) return;
+  if (items.length === 1 && !items[0].qty) {
+    qInput.value = items[0].term; S.q = items[0].term; renderSearch();
+    const p = matchSpoken(items[0]);
+    if (p && norm(p.name) === norm(items[0].term)) pickProduct(p.pid);
+    return;
+  }
+  qInput.value = ""; S.q = ""; renderSearch();
+  voiceSheet(items.map(it => {
+    const p = matchSpoken(it);
+    const u = it.unit ? unitOf(it.unit) : it.qty ? unitOf("pc") : unitOf((p && ((S.cat.last || {})[p.pid] || {}).u) || (p && p.unit) || "pc");
+    return { on: true, term: it.term, p, qty: it.qty || (u.q || 1), unit: u };
+  }), text);
+}
+function voiceSheet(rows, text) {
+  const body = () => `<div class="grab"></div>
+    <div class="shead"><span class="bigico">🎤</span><div class="tt"><h3>${rows.length} produits dictés</h3><div class="sub">« ${esc(text)} »</div></div></div>
+    <div class="ings">${rows.map((r, i) => `<label class="ing${r.on ? " on" : ""}"><input type="checkbox" data-row="${i}" ${r.on ? "checked" : ""}>
+      <span class="box"></span><span class="iic">${esc(r.p ? r.p.icon : guessIcon(r.term))}</span>
+      <span class="inm">${esc(r.p ? r.p.name : r.term.charAt(0).toUpperCase() + r.term.slice(1))}<small>${r.p ? (norm(r.p.name) === norm(r.term) ? "" : "entendu : « " + esc(r.term) + " »") : "nouveau produit"}</small></span>
+      <span class="iq">${esc(fmtQty(r.qty, r.unit.id, r.unit.label))}</span></label>`).join("")}</div>
+    <div class="note-box">Touche un produit dans la liste ensuite pour corriger sa quantité. Un mot mal compris ? Décoche-le.</div>
+    <div class="sacts"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="add">Ajouter ${rows.filter(r => r.on).length}</button></div>`;
+  openSheet(body(), sh => {
+    sh.onchange = e => { const i = e.target.dataset.row; if (i != null) { rows[+i].on = e.target.checked; const y = sh.scrollTop; sh.innerHTML = body(); sh.scrollTop = y; } };
+    sh.onclick = e => {
+      const a = e.target.closest("[data-act]"); if (!a) return;
+      if (a.dataset.act === "close") return closeSheet();
+      const adds = [], updates = [];
+      rows.filter(r => r.on).forEach(r => {
+        const name = r.p ? r.p.name : r.term.charAt(0).toUpperCase() + r.term.slice(1);
+        const pid = r.p ? r.p.pid : keyOf(name);
+        const have = openItemFor(pid);
+        if (have) { if (have.unit === r.unit.id) updates.push({ id: have.id, patch: { qty: Math.round(((have.qty || 0) + r.qty) * 100) / 100 } }); return; }
+        if (!r.p) S.store.saveProduct(pid, { name, icon: guessIcon(name), cat: guessCat(name), unit: r.unit.id });
+        adds.push({ pid, name, icon: r.p ? r.p.icon : guessIcon(name), cat: r.p && CAT[r.p.cat] ? r.p.cat : guessCat(name), qty: r.qty, unit: r.unit.id, unitLabel: r.unit.label,
+          note: "", checked: false, addedBy: S.store.me.name, addedByUid: S.store.uid });
+        S.store.bump(pid, r.unit.id, r.qty);
+      });
+      if (adds.length || updates.length) S.store.addMany(S.cur, adds, updates);
+      closeSheet();
+      S.q = ""; qInput.value = ""; renderSearch();
+      toast(`🎤 ${adds.length} produit${adds.length > 1 ? "s" : ""} ajouté${adds.length > 1 ? "s" : ""}` + (updates.length ? ` · ${updates.length} quantité${updates.length > 1 ? "s" : ""} augmentée${updates.length > 1 ? "s" : ""}` : ""));
+    };
+  });
+}
+if (voiceSupported()) $("#btnMic").classList.remove("hidden");
+$("#btnMic").addEventListener("click", e => { e.preventDefault(); startVoice(); });
 
 /* ---------- PWA ---------- */
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
